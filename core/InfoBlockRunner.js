@@ -112,3 +112,50 @@ export function onInfoMessageSwiped(mesId) {
         runAllInfoBlocks(targetId, { isSwipe: true });
     }, 200);
 }
+
+// ── Regen (Перегенерация) ──────────────────────────────────────
+
+export async function regenInfoBlocksForMessage(mesId) {
+    // Сбрасываем флаг генерации
+    isStGenerating = false;
+
+    // Удаляем старую кнопку
+    $(`.mes[mesid="${mesId}"] .sib-info-regen-btn`).remove();
+
+    // Срезаем маркер и старый HTML из базы Таверны
+    if (chat[mesId]) {
+        const markerIdx = chat[mesId].mes.indexOf(INFO_MARKER);
+        if (markerIdx !== -1) {
+            chat[mesId].mes = chat[mesId].mes.slice(0, markerIdx).trimEnd();
+        }
+        saveChatDebounced();
+        await updateMessageBlock(mesId, chat[mesId]);
+    }
+
+    // Чистим DOM и запускаем по новой
+    clearInfoMessageBlocks(mesId);
+    await runAllInfoBlocks(mesId, { isSwipe: false, force: true });
+}
+
+export function injectInfoRegenButton(mesId) {
+    const hasBlocks = getEnabledInfoBlocks().length > 0;
+    if (!hasBlocks) return;
+
+    const mesEl = $(`.mes[mesid="${mesId}"]`);
+    if (!mesEl.length) return;
+    if (mesEl.find('.sib-info-regen-btn').length) return;
+
+    const inChat = chat[mesId]?.mes?.includes(INFO_MARKER);
+    const inDom  = mesEl.find('.mes_text').html()?.includes('sib-info-processed');
+    if (!inChat && !inDom) return;
+
+    const btn = $(`<button class="sib-info-regen-btn" data-mesid="${mesId}" title="Перегенерировать инфоблоки"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Инфо</button>`);
+    
+    // Вставляем кнопку
+    const infoContainer = mesEl.find('.sib-info-container');
+    if (infoContainer.length) {
+        infoContainer.after(btn);
+    } else {
+        mesEl.find('.mes_text').after(btn);
+    }
+}

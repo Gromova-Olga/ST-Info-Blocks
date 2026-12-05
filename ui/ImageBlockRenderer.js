@@ -27,8 +27,8 @@ export function renderImageBlockLoading(mesId, blockId, blockName) {
         container.append(`
             <div class="sib-image-block-wrapper sib-loading" data-block-id="${blockId}">
                 <div class="sib-header" style="opacity:0.7;">
-                    <span class="sib-header-name">⏳ Генерация промта: ${blockName}...</span>
-                    <span class="sib-spinner"></span>
+                    <span class="sib-header-name">Генерация промта: ${blockName}...</span>
+                    <span class="sib-spinner" aria-hidden="true"></span>
                 </div>
             </div>
         `);

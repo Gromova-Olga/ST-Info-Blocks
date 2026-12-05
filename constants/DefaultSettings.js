@@ -2,6 +2,15 @@
 
 export const extensionName = 'ST-Info-Blocks';
 
+export const quickLauncherIcons = {
+    'paint-brush': 'Кисть',
+    sliders: 'Ползунки',
+    image: 'Картинка',
+    'layer-group': 'Слои',
+    bolt: 'Молния',
+    gear: 'Шестерёнка',
+};
+
 export const defaultSettings = {
     enabled: true,
 
@@ -38,6 +47,7 @@ export const defaultSettings = {
             enabled: false,
             mode: 'request',   // 'request' | 'inject'
             profile: '',
+            folder: '',
             groupId: '',
             temperature: 0.7,
             maxTokens: 400,
@@ -72,8 +82,14 @@ Write a concise Stable Diffusion prompt describing the scene.
     characters: [],
     environments: [],
 
+    folders: { infoBlocks: [], imageBlocks: [], characters: [], environments: [] },
+
     // ── Общие настройки отображения ──────────────────────────
     display: {
+        theme: 'dark',
+        quickPanelTheme: 'extension',
+        quickPanelEnabled: true,
+        quickLauncher: { opacity: 100, icon: 'paint-brush', color: '', size: 50 },
         collapseByDefault: false,
         showBlockName: true,
         animateIn: true,

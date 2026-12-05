@@ -2,7 +2,26 @@
 
 import { extension_settings } from '../../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
-import { extensionName, defaultSettings } from '../constants/DefaultSettings.js';
+import { extensionName, defaultSettings, quickLauncherIcons } from '../constants/DefaultSettings.js';
+
+const folderCollections = Object.keys(defaultSettings.folders);
+const settingsListeners = new Set();
+
+export function normalizeFolderName(value) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    return name === '—' || name.toLowerCase() === 'без папки' ? '' : name;
+}
+
+function collectFolderNames(items, storedNames) {
+    const names = Array.isArray(storedNames) ? storedNames : [];
+    return [...new Set([...names, ...items.map(item => item?.folder)].map(normalizeFolderName).filter(Boolean))];
+}
+
+function restoreFolders(settings, storedFolders) {
+    return Object.fromEntries(folderCollections.map(collection => [
+        collection, collectFolderNames(settings[collection], storedFolders?.[collection]),
+    ]));
+}
 
 export function getSettings() {
     if (!extension_settings[extensionName]) {
@@ -13,31 +32,132 @@ export function getSettings() {
     if (!s.imageBlocks)  s.imageBlocks  = [];
     if (!s.characters)   s.characters   = [];
     if (!s.environments) s.environments = [];
+    if (!folderCollections.every(collection => Array.isArray(s.folders?.[collection]))) {
+        s.folders = restoreFolders(s, s.folders);
+    }
     if (!s.display)      s.display      = { ...defaultSettings.display };
+    s.display.theme ??= defaultSettings.display.theme;
+    s.display.quickPanelTheme ??= defaultSettings.display.quickPanelTheme;
     return s;
+}
+
+export function getDisplayTheme() {
+    const { theme } = getSettings().display;
+    return theme === 'light' || theme === 'sillytavern' ? theme : 'dark';
+}
+
+export function getQuickLauncherSettings() {
+    const { quickPanelEnabled, quickLauncher } = getSettings().display;
+    const defaults = defaultSettings.display.quickLauncher;
+    return {
+        enabled: quickPanelEnabled !== false,
+        opacity: Number.isFinite(quickLauncher?.opacity) ? Math.max(20, Math.min(100, quickLauncher.opacity)) : defaults.opacity,
+        size: Number.isFinite(quickLauncher?.size) ? Math.max(32, Math.min(84, quickLauncher.size)) : defaults.size,
+        icon: Object.hasOwn(quickLauncherIcons, quickLauncher?.icon) ? quickLauncher.icon : defaults.icon,
+        color: /^#[0-9a-f]{6}$/i.test(quickLauncher?.color) ? quickLauncher.color : defaults.color,
+    };
 }
 
 export function saveSettings() {
     saveSettingsDebounced();
+    for (const listener of settingsListeners) listener();
+}
+
+export function onSettingsChange(listener) {
+    settingsListeners.add(listener);
+    return () => settingsListeners.delete(listener);
 }
 
 export function generateId(prefix = 'sib') {
     return `${prefix}-` + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
 }
 
+export function getFolderNames(collection) {
+    if (!folderCollections.includes(collection)) return [];
+    const settings = getSettings();
+    return collectFolderNames(settings[collection], settings.folders[collection]);
+}
+
+export function getFolderLayout(collection) {
+    const settings = getSettings();
+    const items = settings[collection];
+    const folderNames = getFolderNames(collection).sort((a, b) => a.localeCompare(b, 'ru'));
+    const groups = new Map([...folderNames, ''].map(folder => [folder, []]));
+    for (const item of items) groups.get(normalizeFolderName(item.folder)).push(item);
+    return { items, folderNames, groups };
+}
+
+function rememberFolder(settings, collection, value) {
+    const name = normalizeFolderName(value);
+    const folders = settings.folders[collection];
+    if (!name || folders.includes(name)) return false;
+    folders.push(name);
+    return true;
+}
+
+export function addFolder(collection, name) {
+    name = normalizeFolderName(name);
+    if (!name || !folderCollections.includes(collection) || getFolderNames(collection).includes(name)) return false;
+    rememberFolder(getSettings(), collection, name);
+    saveSettings();
+    return true;
+}
+
+function addItem(collection, data) {
+    const settings = getSettings();
+    rememberFolder(settings, collection, data.folder);
+    settings[collection].push(data);
+    saveSettings();
+}
+
+function updateItem(collection, id, patch) {
+    const settings = getSettings();
+    const items = settings[collection];
+    const index = items.findIndex(item => item.id === id);
+    if (index === -1) return false;
+    if (Object.hasOwn(patch, 'folder')) {
+        rememberFolder(settings, collection, items[index].folder);
+        rememberFolder(settings, collection, patch.folder);
+    }
+    items[index] = { ...items[index], ...patch };
+    saveSettings();
+    return true;
+}
+
+export function moveCollectionItem(collection, id, { folder, anchorId, after = false }) {
+    if (!folderCollections.includes(collection)) return false;
+    const settings = getSettings();
+    const items = settings[collection];
+    const item = items.find(entry => entry.id === id);
+    if (!item) return false;
+
+    folder = normalizeFolderName(folder);
+    const previousFolder = normalizeFolderName(item.folder);
+    const anchor = anchorId === undefined ? undefined : items.find(entry => entry.id === anchorId);
+    if (anchorId !== undefined && (!anchor || anchor === item || normalizeFolderName(anchor.folder) !== folder)) return false;
+    if (previousFolder === folder) {
+        if (!anchor) return false;
+        const siblings = items.filter(entry => normalizeFolderName(entry.folder) === folder);
+        if (siblings[siblings.indexOf(item) + (after ? -1 : 1)] === anchor) return false;
+    }
+
+    rememberFolder(settings, collection, previousFolder);
+    rememberFolder(settings, collection, folder);
+    const ordered = items.filter(entry => entry !== item);
+    const index = anchor ? ordered.indexOf(anchor) + Number(after) : ordered.length;
+    const moved = previousFolder === folder ? item : { ...item, folder };
+    ordered.splice(index, 0, moved);
+    settings[collection] = ordered;
+    saveSettings();
+    return true;
+}
+
 // ── Инфоблоки ────────────────────────────────────────────────
 
 export function getInfoBlocks() { return getSettings().infoBlocks || []; }
 export function getInfoBlockById(id) { return getInfoBlocks().find(b => b.id === id) || null; }
-export function addInfoBlock(data) { getSettings().infoBlocks.push(data); saveSettings(); }
-export function updateInfoBlock(id, patch) {
-    const s = getSettings();
-    const idx = s.infoBlocks.findIndex(b => b.id === id);
-    if (idx === -1) return false;
-    s.infoBlocks[idx] = { ...s.infoBlocks[idx], ...patch };
-    saveSettings();
-    return true;
-}
+export function addInfoBlock(data) { addItem('infoBlocks', data); }
+export function updateInfoBlock(id, patch) { return updateItem('infoBlocks', id, patch); }
 export function removeInfoBlock(id) {
     const s = getSettings();
     s.infoBlocks = s.infoBlocks.filter(b => b.id !== id);
@@ -53,15 +173,8 @@ export function getEnabledInfoBlocks() { return getInfoBlocks().filter(b => b.en
 
 export function getImageBlocks() { return getSettings().imageBlocks || []; }
 export function getImageBlockById(id) { return getImageBlocks().find(b => b.id === id) || null; }
-export function addImageBlock(data) { getSettings().imageBlocks.push(data); saveSettings(); }
-export function updateImageBlock(id, patch) {
-    const s = getSettings();
-    const idx = s.imageBlocks.findIndex(b => b.id === id);
-    if (idx === -1) return false;
-    s.imageBlocks[idx] = { ...s.imageBlocks[idx], ...patch };
-    saveSettings();
-    return true;
-}
+export function addImageBlock(data) { addItem('imageBlocks', data); }
+export function updateImageBlock(id, patch) { return updateItem('imageBlocks', id, patch); }
 export function removeImageBlock(id) {
     const s = getSettings();
     s.imageBlocks = s.imageBlocks.filter(b => b.id !== id);
@@ -77,15 +190,8 @@ export function getEnabledImageBlocks() { return getImageBlocks().filter(b => b.
 
 export function getCharacters() { return getSettings().characters || []; }
 export function getCharacterById(id) { return getCharacters().find(c => c.id === id) || null; }
-export function addCharacter(data) { getSettings().characters.push(data); saveSettings(); }
-export function updateCharacter(id, patch) {
-    const s = getSettings();
-    const idx = s.characters.findIndex(c => c.id === id);
-    if (idx === -1) return false;
-    s.characters[idx] = { ...s.characters[idx], ...patch };
-    saveSettings();
-    return true;
-}
+export function addCharacter(data) { addItem('characters', data); }
+export function updateCharacter(id, patch) { return updateItem('characters', id, patch); }
 export function removeCharacter(id) {
     const s = getSettings();
     s.characters = s.characters.filter(c => c.id !== id);
@@ -119,15 +225,8 @@ export function buildCharactersString(characterIds) {
 
 export function getEnvironments() { return getSettings().environments || []; }
 export function getEnvironmentById(id) { return getEnvironments().find(e => e.id === id) || null; }
-export function addEnvironment(data) { getSettings().environments.push(data); saveSettings(); }
-export function updateEnvironment(id, patch) {
-    const s = getSettings();
-    const idx = s.environments.findIndex(e => e.id === id);
-    if (idx === -1) return false;
-    s.environments[idx] = { ...s.environments[idx], ...patch };
-    saveSettings();
-    return true;
-}
+export function addEnvironment(data) { addItem('environments', data); }
+export function updateEnvironment(id, patch) { return updateItem('environments', id, patch); }
 export function removeEnvironment(id) {
     const s = getSettings();
     s.environments = s.environments.filter(e => e.id !== id);
@@ -180,12 +279,16 @@ export async function importData(file) {
                 }
                 
                 const s = getSettings();
-                
+                const importedCollections = {};
+                for (const collection of folderCollections) {
+                    const items = parsed[collection] ?? [];
+                    if (!Array.isArray(items)) throw new Error('Неверный формат коллекции');
+                    importedCollections[collection] = items;
+                }
+                const folders = restoreFolders(importedCollections, parsed.folders);
+
                 // Аккуратно переносим данные из файла в текущий стейт
-                s.infoBlocks = parsed.infoBlocks || [];
-                s.imageBlocks = parsed.imageBlocks || [];
-                s.characters = parsed.characters || [];
-                s.environments = parsed.environments || [];
+                Object.assign(s, importedCollections, { folders });
                 if (parsed.display) {
                     s.display = { ...s.display, ...parsed.display };
                 }

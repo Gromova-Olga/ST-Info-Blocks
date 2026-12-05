@@ -26,8 +26,8 @@ export function renderBlockLoading(mesId, blockId, blockName) {
         wrapper = $(`
             <div class="sib-wrapper sib-loading" data-block-id="${blockId}">
                 <div class="sib-header" style="opacity: 0.7;">
-                    <span class="sib-header-name">⏳ Генерируется: ${blockName}...</span>
-                    <span class="sib-spinner"></span>
+                    <span class="sib-header-name">Генерируется: ${blockName}...</span>
+                    <span class="sib-spinner" aria-hidden="true"></span>
                 </div>
             </div>
         `);

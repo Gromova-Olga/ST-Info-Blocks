@@ -202,7 +202,7 @@ export function injectRegenButton(mesId) {
     const inDom  = mesEl.find('.mes_text').html()?.includes('sib-img-processed');
     if (!inChat && !inDom) return;
 
-    const btn = $(`<button class="sib-img-regen-btn" data-mesid="${mesId}" title="Перегенерировать промт картинки">🔄 Промт</button>`);
+    const btn = $(`<button class="sib-img-regen-btn" data-mesid="${mesId}" title="Перегенерировать промт картинки"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Промт</button>`);
     
     // Вставляем после image-container, или после info-container, или после mes_text
     const imgContainer = mesEl.find('.sib-image-container');

@@ -1,6 +1,7 @@
 // api/ImageBlockApiService.js
 
 import { proxies, chat_completion_sources } from '../../../../openai.js';
+import { chat } from '../../../../../script.js';
 
 const { getRequestHeaders, extensionSettings } = SillyTavern.getContext();
 
@@ -20,39 +21,47 @@ export const ImageBlockApiService = {
     },
 
     /**
-     * Собирает последние N сообщений из DOM (без служебных блоков)
+     * Собирает последние N сообщений из массива chat (чистый текст + promptOnly регулярки)
      */
-buildContextMessages(count = 10, targetMesId = null) {
+    buildContextMessages(count = 10, targetMesId = null) {
         const messages = [];
-        const mesElements = Array.from(document.querySelectorAll('.mes'));
+        if (!Array.isArray(chat) || !chat.length) return messages;
 
-        let sliced = [];
-        
+        let endIndex = chat.length - 1;
         if (targetMesId !== null && targetMesId !== undefined) {
-            const targetIndex = mesElements.findIndex(el => el.getAttribute('mesid') == targetMesId);
-            if (targetIndex !== -1) {
-                const startIndex = Math.max(0, targetIndex - count + 1);
-                sliced = mesElements.slice(startIndex, targetIndex + 1);
-            } else {
-                sliced = mesElements.slice(-Math.min(count, 30));
+            const parsedId = parseInt(targetMesId, 10);
+            if (!isNaN(parsedId) && parsedId >= 0 && parsedId < chat.length) {
+                endIndex = parsedId;
             }
-        } else {
-            sliced = mesElements.slice(-Math.min(count, 30));
         }
 
-        for (const mes of sliced) {
-            const isUser = mes.getAttribute('is_user') === 'true';
-            const textEl = mes.querySelector('.mes_text');
-            if (!textEl) continue;
+        const startIndex = Math.max(0, endIndex - Math.min(count, 30) + 1);
+        const sliced = chat.slice(startIndex, endIndex + 1);
 
-            const clone = textEl.cloneNode(true);
-            clone.querySelectorAll('details, .sib-wrapper, .sib-image-block-wrapper').forEach(el => el.remove());
-            
-            let text = clone.textContent.trim();
+        const ctx = SillyTavern.getContext();
+
+        for (const msg of sliced) {
+            if (!msg || msg.is_system) continue;
+
+            let text = msg.mes || '';
+
+            // 1. Отрезаем хвосты от ST-Info-Blocks
+            text = text.replace(/<!-- sib-img-processed -->[\s\S]*$/g, '');
+            text = text.replace(/<!-- sib-info-processed -->[\s\S]*$/g, '');
+            text = text.replace(/<!-- sib-processed -->[\s\S]*$/g, '');
+
+            // 2. Вырезаем блок трекера 〔slot:...〕 напрямую + прогоняем prompt-регулярки, если метод есть в контексте
+            text = text.replace(/〔slot:[^〕\r\n]*〕(?:\r?\n)?/g, '');
+            if (typeof ctx.getRegexedString === 'function') {
+                const placement = msg.is_user ? 1 : 2;
+                text = ctx.getRegexedString(text, placement, { isPrompt: true });
+            }
+
+            // 3. Дочищаем чужие HUD-теги
             text = text.replace(/\[(NHUD|HUD_CORE|HUD_PROG|HUD_CUSTOM)\][\s\S]*?\[\/\1\]/gi, '').trim();
 
             if (text) {
-                messages.push({ role: isUser ? 'user' : 'assistant', content: text });
+                messages.push({ role: msg.is_user ? 'user' : 'assistant', content: text });
             }
         }
         return messages;
@@ -73,7 +82,7 @@ buildContextMessages(count = 10, targetMesId = null) {
      * @param {string} charactersStr — подготовленная строка персонажей
      * @returns {Promise<string>}
      */
-async generate(block, charactersStr, targetMesId) {
+    async generate(block, charactersStr, targetMesId) {
         const profile = this.getProfile(block.profile);
         if (!profile) throw new Error(`Профиль "${block.profile}" не найден`);
 
